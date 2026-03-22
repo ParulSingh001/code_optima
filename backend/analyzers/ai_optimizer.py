@@ -3,6 +3,7 @@ import logging
 import os
 import time
 from typing import Dict, List, Optional
+import re
 
 import requests
 
@@ -104,7 +105,10 @@ class AIOptimizer:
 
         suggestions = self._normalize_ai_suggestions(raw_text)
         if not suggestions:
-            self.last_error = 'AI provider returned an invalid response.'
+            if not raw_text or not str(raw_text).strip():
+                self.last_error = 'AI provider returned an empty response.'
+            else:
+                self.last_error = 'AI provider returned an invalid response.'
             logger.warning('AI provider response could not be parsed (%s).', provider)
         return suggestions
 
@@ -200,11 +204,16 @@ class AIOptimizer:
         )
         logger.info('AI request done: provider=openai status=%s duration=%.2fs', response.status_code, time.perf_counter() - start)
         response.raise_for_status()
-        self._log_ai_raw_response('openrouter', response.text)
         data = response.json()
-        message = data.get('choices', [{}])[0].get('message', {})
+        choice = data.get('choices', [{}])[0]
+        message = choice.get('message', {})
         content = message.get('content')
-        return content if content is not None else ''
+        if content is None:
+            finish_reason = choice.get('finish_reason')
+            logger.warning('OpenRouter returned empty content (finish_reason=%s).', finish_reason)
+            fallback = message.get('reasoning') or choice.get('text') or ''
+            return fallback
+        return content
 
     def _call_anthropic(self, prompt: str) -> str:
         model = os.getenv('ANTHROPIC_MODEL', 'claude-3-5-sonnet-20240620')
@@ -285,13 +294,13 @@ class AIOptimizer:
         endpoint = f'{base_url}/chat/completions'
         logger.info('AI request start: provider=openrouter model=%s endpoint=%s', model, endpoint)
         start = time.perf_counter()
-            response = requests.post(
+        response = requests.post(
             endpoint,
             headers=headers,
             json={
                 'model': model,
                 'temperature': 0.2,
-                    'max_tokens': max_tokens,
+                'max_tokens': max_tokens,
                 'messages': [
                     {
                         'role': 'system',
@@ -309,8 +318,16 @@ class AIOptimizer:
             self.last_error = 'Rate limit reached. Please try again in a moment.'
             return '[]'
         response.raise_for_status()
+        self._log_ai_raw_response('openrouter', response.text)
         data = response.json()
-        return data['choices'][0]['message']['content']
+        choice = data.get('choices', [{}])[0]
+        message = choice.get('message', {})
+        content = message.get('content')
+        if content is None:
+            finish_reason = choice.get('finish_reason')
+            logger.warning('OpenRouter returned empty content (finish_reason=%s).', finish_reason)
+            return message.get('reasoning') or choice.get('text') or ''
+        return content
 
     def _normalize_ai_suggestions(self, raw_text: str) -> List[Dict]:
         if raw_text is None:
@@ -326,7 +343,13 @@ class AIOptimizer:
         try:
             parsed = json.loads(raw_text)
         except json.JSONDecodeError:
-            return []
+            match = re.search(r"\[[\s\S]*\]", raw_text)
+            if not match:
+                return []
+            try:
+                parsed = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                return []
 
         if not isinstance(parsed, list):
             return []
