@@ -1,68 +1,47 @@
-import axios from 'axios';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-
-const apiClient = axios.create({
-  baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
-
-// Add request interceptor
-apiClient.interceptors.request.use(
-  (config) => {
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-// Add response interceptor
-apiClient.interceptors.response.use(
-  (response) => response.data,
-  (error) => {
-    console.error('API Error:', error);
-    return Promise.reject(error.response?.data || error);
-  }
-);
-
-export const analyzeCode = async (code, language) => {
+export async function analyzeCode(code, language) {
   try {
-    const response = await apiClient.post('/analyze', {
-      code,
-      language,
+    const response = await fetch(`${API_BASE_URL}/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        code,
+        language,
+      }),
     });
-    return response;
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    return data;
   } catch (error) {
+    console.error('Analysis error:', error);
     throw error;
   }
-};
+}
 
-export const getSupportedLanguages = async () => {
+export async function getAnalysisHistory() {
   try {
-    const response = await apiClient.get('/languages');
-    return response;
+    const response = await fetch(`${API_BASE_URL}/history`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    return data;
   } catch (error) {
+    console.error('History error:', error);
     throw error;
   }
-};
-
-export const getAnalysisHistory = async () => {
-  try {
-    const response = await apiClient.get('/history');
-    return response;
-  } catch (error) {
-    throw error;
-  }
-};
-
-export const getHealthStatus = async () => {
-  try {
-    const response = await apiClient.get('/health');
-    return response;
-  } catch (error) {
-    throw error;
-  }
-};
-
-export default apiClient;
+}

@@ -17,6 +17,7 @@ class DevelopmentConfig(Config):
     MONGODB_URI = os.getenv('MONGODB_URI', 'mongodb://localhost:27017/codeoptima')
     OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
     ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY')
+    GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
     EXECUTION_TIMEOUT = 5
 
 class ProductionConfig(Config):
@@ -26,6 +27,7 @@ class ProductionConfig(Config):
     MONGODB_URI = os.getenv('MONGODB_URI')
     OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
     ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY')
+    GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
     EXECUTION_TIMEOUT = 10
 
 class TestingConfig(Config):

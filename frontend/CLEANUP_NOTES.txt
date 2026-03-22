@@ -1,0 +1,24 @@
+# These files should be deleted:
+# - App.js (replaced by App.jsx)
+# - App.css (styling now uses Tailwind)
+# - index.js (replaced by main.jsx)
+# - All .css files in components/ (styling now uses Tailwind)
+# - All .css files in pages/ (styling now uses Tailwind)
+# - tsconfig.json (not needed for Vite React)
+
+# Files to keep:
+# - .env
+# - .env.example
+# - .gitignore
+# - package.json
+# - postcss.config.js
+# - README.md
+# - tailwind.config.js
+# - vite.config.js
+# - public/index.html
+# - src/main.jsx
+# - src/App.jsx
+# - src/index.css
+# - All .jsx files in components/ and pages/
+# - src/services/api.js
+# - src/store/analysisStore.js

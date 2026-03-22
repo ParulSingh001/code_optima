@@ -1,17 +1,16 @@
-module.exports = {
+/** @type {import('tailwindcss').Config} */
+export default {
   content: [
-    './src/**/*.{js,jsx,ts,tsx}',
+    "./index.html",
+    "./src/**/*.{js,jsx}",
   ],
   theme: {
     extend: {
       colors: {
-        primary: '#667eea',
-        secondary: '#764ba2',
-      },
-      fontFamily: {
-        mono: ['Courier New', 'monospace'],
+        primary: '#3B82F6',
+        secondary: '#A855F7',
       },
     },
   },
   plugins: [],
-};
+}

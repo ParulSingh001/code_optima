@@ -8,6 +8,7 @@ export const useAnalysisStore = create((set) => ({
   analysisResults: null,
   error: null,
   analysisHistory: [],
+  analysis: null,
 
   // Actions
   setCode: (code) => set({ code }),
@@ -16,6 +17,7 @@ export const useAnalysisStore = create((set) => ({
   setAnalysisResults: (results) => set({ analysisResults: results }),
   setError: (error) => set({ error }),
   setAnalysisHistory: (history) => set({ analysisHistory: history }),
+  setAnalysis: (analysis) => set({ analysis }),
 
   // Async actions
   analyzeCode: async (code, language) => {

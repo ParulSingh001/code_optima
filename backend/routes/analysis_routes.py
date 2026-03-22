@@ -26,7 +26,7 @@ def analyze_code():
         static = StaticAnalyzer(code, language)
         
         if not static.parse_code():
-            return jsonify({'error': f'Failed to parse {language} code'}), 400
+            return jsonify({"error": f'Failed to parse {language} code'}), 400
         
         static_results = {
             'time_complexity': static.analyze_time_complexity(),
@@ -35,31 +35,64 @@ def analyze_code():
             'suggestions': static.suggest_optimizations()
         }
         
-        # Dynamic Analysis
-        logger.info("Starting dynamic analysis")
-        dynamic = DynamicAnalyzer(code, language)
-        dynamic_results = dynamic.execute_all_test_cases()
-        empirical_complexity = dynamic.analyze_complexity_from_data(dynamic_results)
-        
         # AI Optimization
         logger.info("Generating AI suggestions")
         ai = AIOptimizer(code, language, static_results)
         ai_suggestions = ai.generate_optimization_suggestions()
         data_structures = ai.suggest_data_structures()
         
-        return jsonify({
+        response_payload = {
             'status': 'success',
             'static_analysis': static_results,
             'dynamic_analysis': {
-                'test_results': dynamic_results,
-                'empirical_complexity': empirical_complexity
+                'status': 'pending'
             },
             'ai_suggestions': ai_suggestions,
             'data_structure_recommendations': data_structures
-        }), 200
+        }
+
+        if ai.last_error:
+            response_payload['ai_error'] = ai.last_error
+
+        return jsonify(response_payload), 200
     
     except Exception as e:
         logger.error(f"Analysis error: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+@analysis_bp.route('/dynamic', methods=['POST'])
+def analyze_dynamic():
+    """Manual endpoint for dynamic analysis"""
+    try:
+        data = request.json
+        code = data.get('code', '').strip()
+        language = data.get('language', 'python').lower()
+
+        if not code:
+            return jsonify({'error': 'Code parameter is required'}), 400
+
+        if language not in ['python', 'java', 'cpp', 'c++']:
+            return jsonify({'error': f'Unsupported language: {language}'}), 400
+
+        logger.info("Starting dynamic analysis")
+        dynamic = DynamicAnalyzer(code, language)
+        dynamic_results = dynamic.execute_all_test_cases()
+        empirical_complexity = dynamic.analyze_complexity_from_data(dynamic_results)
+
+        response_payload = {
+            'status': 'success',
+            'dynamic_analysis': {
+                'test_results': dynamic_results,
+                'empirical_complexity': empirical_complexity
+            }
+        }
+
+        if dynamic.last_error:
+            response_payload['dynamic_error'] = dynamic.last_error
+
+        return jsonify(response_payload), 200
+    except Exception as e:
+        logger.error(f"Dynamic analysis error: {str(e)}")
         return jsonify({'error': str(e)}), 500
 
 @analysis_bp.route('/languages', methods=['GET'])
@@ -69,3 +102,5 @@ def get_supported_languages():
         'languages': ['python', 'java', 'cpp'],
         'status': 'success'
     }), 200
+
+# Examining backend structure
