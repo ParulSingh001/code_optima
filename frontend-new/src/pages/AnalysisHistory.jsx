@@ -7,70 +7,15 @@ const AnalysisHistory = ({ navigateTo }) => {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
+  const STORAGE_KEY = 'codeoptima_analyses'
 
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        // Fetch from backend API
-        const mockData = [
-          {
-            id: 1,
-            name: 'Quick Sort Algorithm',
-            language: 'python',
-            timeComplexity: 'O(n log n)',
-            spaceComplexity: 'O(log n)',
-            status: 'completed',
-            timestamp: '2024-01-15T10:30:00',
-            issues: 2,
-            suggestions: 1
-          },
-          {
-            id: 2,
-            name: 'Binary Search',
-            language: 'javascript',
-            timeComplexity: 'O(log n)',
-            spaceComplexity: 'O(1)',
-            status: 'completed',
-            timestamp: '2024-01-14T14:20:00',
-            issues: 0,
-            suggestions: 0
-          },
-          {
-            id: 3,
-            name: 'Bubble Sort',
-            language: 'cpp',
-            timeComplexity: 'O(n²)',
-            spaceComplexity: 'O(1)',
-            status: 'completed',
-            timestamp: '2024-01-13T09:15:00',
-            issues: 1,
-            suggestions: 2
-          },
-          {
-            id: 4,
-            name: 'Dynamic Programming - Fibonacci',
-            language: 'python',
-            timeComplexity: 'O(n)',
-            spaceComplexity: 'O(n)',
-            status: 'completed',
-            timestamp: '2024-01-12T16:45:00',
-            issues: 0,
-            suggestions: 1
-          },
-          {
-            id: 5,
-            name: 'Graph DFS Traversal',
-            language: 'java',
-            timeComplexity: 'O(V + E)',
-            spaceComplexity: 'O(V)',
-            status: 'completed',
-            timestamp: '2024-01-11T11:30:00',
-            issues: 1,
-            suggestions: 0
-          }
-        ]
-
-        setAnalyses(mockData)
+        const stored = localStorage.getItem(STORAGE_KEY)
+        const parsed = stored ? JSON.parse(stored) : []
+        const sorted = parsed.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        setAnalyses(sorted)
         setLoading(false)
       } catch (error) {
         console.error('Error fetching history:', error)
@@ -96,7 +41,9 @@ const AnalysisHistory = ({ navigateTo }) => {
 
   const handleDelete = (id) => {
     if (confirm('Are you sure you want to delete this analysis?')) {
-      setAnalyses(analyses.filter(a => a.id !== id))
+      const updated = analyses.filter(a => a.id !== id)
+      setAnalyses(updated)
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
     }
   }
 

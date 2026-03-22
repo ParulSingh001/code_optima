@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import '../styles/pages.css'
 import '../styles/analyzer.css'
 
-const CodeAnalyzer = ({ navigateTo }) => {
+const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
   const [code, setCode] = useState('')
   const [language, setLanguage] = useState('python')
   const [analysisResult, setAnalysisResult] = useState(null)
@@ -13,6 +13,7 @@ const CodeAnalyzer = ({ navigateTo }) => {
   const [dynamicError, setDynamicError] = useState('')
 
   const languages = ['python', 'java', 'cpp']
+  const STORAGE_KEY = 'codeoptima_analyses'
 
   const normalizeAiSuggestions = (items) => {
     if (!Array.isArray(items)) {
@@ -47,6 +48,39 @@ const CodeAnalyzer = ({ navigateTo }) => {
       .filter(Boolean)
   }
 
+  const readStoredAnalyses = () => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY)
+      return stored ? JSON.parse(stored) : []
+    } catch (err) {
+      return []
+    }
+  }
+
+  const writeStoredAnalyses = (items) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+  }
+
+  const deriveNameFromCode = (source) => {
+    const firstLine = source.split('\n').find((line) => line.trim())
+    if (!firstLine) return 'Untitled Analysis'
+    return firstLine.trim().slice(0, 60)
+  }
+
+  const saveAnalysisRecord = (record) => {
+    const existing = readStoredAnalyses()
+    writeStoredAnalyses([record, ...existing])
+  }
+
+  const updateAnalysisRecord = (id, updater) => {
+    const existing = readStoredAnalyses()
+    const updated = existing.map((item) => {
+      if (item.id !== id) return item
+      return updater(item)
+    })
+    writeStoredAnalyses(updated)
+  }
+
   const toFriendlyRateLimit = (message) => {
     if (!message) return message
     const normalized = message.toLowerCase()
@@ -55,6 +89,19 @@ const CodeAnalyzer = ({ navigateTo }) => {
     }
     return message
   }
+
+  useEffect(() => {
+    if (!analysisId) return
+    const stored = readStoredAnalyses()
+    const match = stored.find((item) => String(item.id) === String(analysisId))
+    if (!match) return
+
+    setCode(match.code || '')
+    setLanguage(match.language || 'python')
+    setAnalysisResult(null)
+    setError('')
+    setDynamicError('')
+  }, [analysisId])
 
   const handleAnalyze = async () => {
     if (!code.trim()) {
@@ -113,7 +160,32 @@ const CodeAnalyzer = ({ navigateTo }) => {
 
       const suggestions = normalizeAiSuggestions(data.ai_suggestions)
 
+      const analysisId = Date.now()
+      const createdAt = new Date().toISOString()
+      const record = {
+        id: analysisId,
+        name: deriveNameFromCode(code),
+        language: language,
+        timeComplexity: timeComplexity,
+        spaceComplexity: spaceComplexity,
+        status: 'completed',
+        timestamp: createdAt,
+        issues: issues.length,
+        suggestions: suggestions.length,
+        code: code,
+        static_analysis: staticAnalysis,
+        dynamic_analysis: {
+          status: dynamicAnalysis.status || 'pending',
+          empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
+          test_results: testResults,
+        },
+        ai_suggestions: data.ai_suggestions || [],
+      }
+
+      saveAnalysisRecord(record)
+
       setAnalysisResult({
+        id: analysisId,
         time_complexity: timeComplexity,
         space_complexity: spaceComplexity,
         issues: issues,
@@ -207,11 +279,30 @@ const CodeAnalyzer = ({ navigateTo }) => {
           },
         }
       })
+      if (analysisResult?.id) {
+        updateAnalysisRecord(analysisResult.id, (item) => ({
+          ...item,
+          dynamic_analysis: {
+            status: 'complete',
+            empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
+            test_results: testResults,
+          },
+        }))
+      }
       if (data.dynamic_error) {
         setDynamicError(toFriendlyRateLimit(data.dynamic_error))
       }
     } catch (err) {
       setDynamicError(toFriendlyRateLimit(err.message || 'Dynamic analysis failed'))
+      if (analysisResult?.id) {
+        updateAnalysisRecord(analysisResult.id, (item) => ({
+          ...item,
+          dynamic_analysis: {
+            ...(item.dynamic_analysis || {}),
+            status: 'error',
+          },
+        }))
+      }
       setAnalysisResult((prev) => {
         if (!prev) return prev
         return {

@@ -6,79 +6,67 @@ const AnalysisDetail = ({ analysisId, navigateTo }) => {
   const [analysisData, setAnalysisData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('overview')
+  const STORAGE_KEY = 'codeoptima_analyses'
 
   useEffect(() => {
     const fetchAnalysis = async () => {
       try {
-        // Mock data - replace with actual API call
-        const mockData = {
-          id: analysisId,
-          name: 'Quick Sort Algorithm',
-          language: 'python',
-          code: `def quick_sort(arr):
-    if len(arr) <= 1:
-        return arr
-    pivot = arr[0]
-    less = [x for x in arr[1:] if x <= pivot]
-    greater = [x for x in arr[1:] if x > pivot]
-    return quick_sort(less) + [pivot] + quick_sort(greater)`,
-          timestamp: '2024-01-15T10:30:00',
-          staticAnalysis: {
-            timeComplexity: 'O(n log n)',
-            spaceComplexity: 'O(log n)',
-            patterns: ['Divide and Conquer', 'Recursion'],
-            loops: 1,
-            recursionDepth: 'O(log n)',
-          },
-          dynamicAnalysis: {
-            timeComplexity: 'O(n log n)',
-            spaceComplexity: 'O(log n)',
-            performanceData: [
-              { inputSize: 100, executionTime: 0.5 },
-              { inputSize: 1000, executionTime: 7.2 },
-              { inputSize: 10000, executionTime: 95.4 },
-              { inputSize: 100000, executionTime: 1240.5 },
-            ]
-          },
-          issues: [
-            {
-              name: 'Pivot Selection',
-              severity: 'medium',
-              description: 'Using first element as pivot can lead to O(n²) in worst case when array is already sorted.',
-              line: 4,
-              suggestion: 'Consider using random pivot or median-of-three strategy'
-            },
-            {
-              name: 'Memory Usage',
-              severity: 'low',
-              description: 'Creating new lists in each recursive call increases space complexity.',
-              line: 6,
-              suggestion: 'Implement in-place sorting for better space efficiency'
-            }
-          ],
-          aiSuggestions: [
-            {
-              title: 'Use Random Pivot',
-              description: 'Randomizing pivot selection avoids worst-case O(n²) complexity',
-              example: 'import random\npivot = random.choice(arr)',
-              impact: 'Improves worst-case complexity'
-            },
-            {
-              title: 'Implement In-Place Sorting',
-              description: 'Modify the algorithm to sort in-place instead of creating new arrays',
-              example: 'def quick_sort_inplace(arr, low, high):\n    # partition logic',
-              impact: 'Reduces space complexity from O(n) to O(log n)'
-            },
-            {
-              title: 'Use Built-in Sort for Small Arrays',
-              description: 'Switch to insertion sort for small sub-arrays (< 10 elements)',
-              example: 'if len(arr) < 10:\n    return insertion_sort(arr)',
-              impact: 'Improves practical performance'
-            }
-          ]
+        const stored = localStorage.getItem(STORAGE_KEY)
+        const parsed = stored ? JSON.parse(stored) : []
+        const match = parsed.find((item) => String(item.id) === String(analysisId))
+
+        if (!match) {
+          setAnalysisData(null)
+          setLoading(false)
+          return
         }
 
-        setAnalysisData(mockData)
+        const staticAnalysis = match.static_analysis || {}
+        const bottlenecks = staticAnalysis.bottlenecks || []
+        const patterns = staticAnalysis.time_complexity?.patterns || []
+        const issues = bottlenecks.map((issue, idx) => ({
+          name: issue.type || 'Potential bottleneck',
+          severity: issue.severity || 'medium',
+          description: issue.message || 'Potential performance issue detected',
+          line: issue.line || idx + 1,
+          suggestion: issue.suggestion || 'Consider optimizing this area',
+        }))
+
+        const aiSuggestions = (match.ai_suggestions || []).map((item) => ({
+          title: item.category || 'Optimization',
+          description: item.suggestion || item.text || item.message || 'Consider optimizing this area',
+          example: item.example || '',
+          impact: item.impact || '',
+        }))
+
+        const dynamic = match.dynamic_analysis || {}
+        const testResults = dynamic.test_results || []
+        const performanceData = testResults.map((result) => ({
+          inputSize: result.input_size ?? result.inputSize,
+          executionTime: result.execution_time ?? result.executionTime,
+        }))
+
+        setAnalysisData({
+          id: match.id,
+          name: match.name || 'Untitled Analysis',
+          language: match.language || 'unknown',
+          code: match.code || '',
+          timestamp: match.timestamp || new Date().toISOString(),
+          staticAnalysis: {
+            timeComplexity: match.timeComplexity || staticAnalysis.time_complexity?.estimated_complexity || 'Unknown',
+            spaceComplexity: match.spaceComplexity || staticAnalysis.space_complexity?.estimated_complexity || 'Unknown',
+            patterns: patterns,
+            loops: staticAnalysis.loops ?? 0,
+            recursionDepth: staticAnalysis.recursion_depth || 'Unknown',
+          },
+          dynamicAnalysis: {
+            timeComplexity: dynamic.empirical_complexity || 'Unavailable',
+            spaceComplexity: staticAnalysis.space_complexity?.estimated_complexity || 'Unknown',
+            performanceData: performanceData,
+          },
+          issues: issues,
+          aiSuggestions: aiSuggestions,
+        })
         setLoading(false)
       } catch (error) {
         console.error('Error fetching analysis:', error)
@@ -124,6 +112,12 @@ const AnalysisDetail = ({ analysisId, navigateTo }) => {
             <span className="timestamp">{new Date(analysisData.timestamp).toLocaleString()}</span>
           </div>
         </div>
+        <button
+          className="btn btn-primary"
+          onClick={() => navigateTo('analyzer', analysisData.id)}
+        >
+          Open In Analyzer
+        </button>
       </div>
 
       {/* Tabs */}

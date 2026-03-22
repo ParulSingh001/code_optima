@@ -24,7 +24,7 @@ function App() {
       case 'dashboard':
         return <Dashboard navigateTo={navigateTo} />
       case 'analyzer':
-        return <CodeAnalyzer navigateTo={navigateTo} />
+        return <CodeAnalyzer navigateTo={navigateTo} analysisId={selectedAnalysisId} />
       case 'history':
         return <AnalysisHistory navigateTo={navigateTo} />
       case 'analysis-detail':
