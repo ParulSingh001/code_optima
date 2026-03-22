@@ -117,6 +117,15 @@ class AIOptimizer:
             snippet = text
         logger.info('AI response: provider=%s text=%s', provider, snippet)
 
+    def _log_ai_raw_response(self, provider: str, raw_text: str) -> None:
+        max_len = int(os.getenv('AI_RESPONSE_LOG_LIMIT', '2000'))
+        text = raw_text or ''
+        if len(text) > max_len:
+            snippet = f"{text[:max_len]}... [truncated, {len(text)} chars]"
+        else:
+            snippet = text
+        logger.info('AI raw response: provider=%s text=%s', provider, snippet)
+
     def _resolve_provider(self) -> Optional[str]:
         if self.provider:
             if self.provider == 'openai' and self.openai_key:
@@ -191,8 +200,11 @@ class AIOptimizer:
         )
         logger.info('AI request done: provider=openai status=%s duration=%.2fs', response.status_code, time.perf_counter() - start)
         response.raise_for_status()
+        self._log_ai_raw_response('openrouter', response.text)
         data = response.json()
-        return data['choices'][0]['message']['content']
+        message = data.get('choices', [{}])[0].get('message', {})
+        content = message.get('content')
+        return content if content is not None else ''
 
     def _call_anthropic(self, prompt: str) -> str:
         model = os.getenv('ANTHROPIC_MODEL', 'claude-3-5-sonnet-20240620')
@@ -259,6 +271,7 @@ class AIOptimizer:
         app_url = os.getenv('OPENROUTER_APP_URL')
         app_name = os.getenv('OPENROUTER_APP_NAME')
         timeout_seconds = float(os.getenv('OPENROUTER_TIMEOUT', '20'))
+        max_tokens = int(os.getenv('OPENROUTER_MAX_TOKENS', '700'))
 
         headers = {
             'Authorization': f'Bearer {self.openrouter_key}',
@@ -278,6 +291,7 @@ class AIOptimizer:
             json={
                 'model': model,
                 'temperature': 0.2,
+                    'max_tokens': max_tokens,
                 'messages': [
                     {
                         'role': 'system',
@@ -292,11 +306,24 @@ class AIOptimizer:
             timeout=timeout_seconds,
         )
         logger.info('AI request done: provider=openrouter status=%s duration=%.2fs', response.status_code, time.perf_counter() - start)
+        if response.status_code == 429:
+            self.last_error = 'Rate limit reached. Please try again in a moment.'
+            return '[]'
         response.raise_for_status()
         data = response.json()
         return data['choices'][0]['message']['content']
 
     def _normalize_ai_suggestions(self, raw_text: str) -> List[Dict]:
+        if raw_text is None:
+            return []
+        if isinstance(raw_text, bytes):
+            try:
+                raw_text = raw_text.decode('utf-8')
+            except Exception:
+                return []
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            return []
+
         try:
             parsed = json.loads(raw_text)
         except json.JSONDecodeError:

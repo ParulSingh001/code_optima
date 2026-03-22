@@ -11,6 +11,8 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
   const [activeTab, setActiveTab] = useState('static')
   const [dynamicLoading, setDynamicLoading] = useState(false)
   const [dynamicError, setDynamicError] = useState('')
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiError, setAiError] = useState('')
 
   const languages = ['python', 'java', 'cpp']
   const STORAGE_KEY = 'codeoptima_analyses'
@@ -113,6 +115,7 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
     setError('')
     setAnalysisResult(null)
     setDynamicError('')
+    setAiError('')
 
     try {
       const response = await fetch('http://localhost:5000/api/analyze', {
@@ -158,7 +161,7 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
         description: issue.message || 'Potential performance issue detected',
       }))
 
-      const suggestions = normalizeAiSuggestions(data.ai_suggestions)
+      const suggestions = normalizeAiSuggestions([])
 
       const analysisId = Date.now()
       const createdAt = new Date().toISOString()
@@ -179,7 +182,8 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
           empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
           test_results: testResults,
         },
-        ai_suggestions: data.ai_suggestions || [],
+        ai_suggestions: [],
+        ai_status: 'pending',
       }
 
       saveAnalysisRecord(record)
@@ -190,7 +194,8 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
         space_complexity: spaceComplexity,
         issues: issues,
         suggestions: suggestions,
-        ai_error: toFriendlyRateLimit(data.ai_error || null),
+        ai_error: null,
+        static_analysis: staticAnalysis,
         patterns: [],
         dynamic_analysis: {
           status: dynamicAnalysis.status || 'pending',
@@ -212,12 +217,88 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
     setAnalysisResult(null)
     setError('')
     setDynamicError('')
+    setAiError('')
   }
 
   const handleTabChange = (tabName) => {
     setActiveTab(tabName)
     if (tabName === 'dynamic') {
       triggerDynamicAnalysis()
+    }
+    if (tabName === 'ai') {
+      triggerAiSuggestions()
+    }
+  }
+
+  const triggerAiSuggestions = async () => {
+    if (!analysisResult || aiLoading) {
+      return
+    }
+
+    if (analysisResult.suggestions && analysisResult.suggestions.length > 0) {
+      return
+    }
+
+    setAiLoading(true)
+    setAiError('')
+    try {
+      const response = await fetch('http://localhost:5000/api/ai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: code,
+          language: language,
+          static_analysis: analysisResult?.static_analysis,
+        }),
+      })
+
+
+      let data = null
+      try {
+        data = await response.json()
+      } catch (parseError) {
+        data = null
+      }
+
+      if (!response.ok) {
+        const message = data?.error || 'AI suggestions failed'
+        throw new Error(message)
+      }
+      if (data.status !== 'success') {
+        throw new Error(data.error || 'AI suggestions failed')
+      }
+
+      const suggestions = normalizeAiSuggestions(data.ai_suggestions)
+      setAnalysisResult((prev) => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          suggestions: suggestions,
+          ai_error: toFriendlyRateLimit(data.ai_error || null),
+        }
+      })
+
+      if (analysisResult?.id) {
+        updateAnalysisRecord(analysisResult.id, (item) => ({
+          ...item,
+          ai_suggestions: data.ai_suggestions || [],
+          suggestions: suggestions.length,
+        }))
+      }
+    } catch (err) {
+      const message = err.message || 'AI suggestions failed'
+      setAiError(toFriendlyRateLimit(message))
+      setAnalysisResult((prev) => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          ai_error: toFriendlyRateLimit(message),
+        }
+      })
+    } finally {
+      setAiLoading(false)
     }
   }
 
@@ -386,12 +467,14 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
               onClick={() => handleTabChange('dynamic')}
             >
               Dynamic Analysis
+              {dynamicLoading && <span className="tab-indicator">Loading</span>}
             </button>
             <button
               className={`results-tab ${activeTab === 'ai' ? 'active' : ''}`}
               onClick={() => handleTabChange('ai')}
             >
               AI Suggestions
+              {aiLoading && <span className="tab-indicator">Loading</span>}
             </button>
           </div>
 
@@ -536,6 +619,21 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
 
               {activeTab === 'ai' && (
                 <>
+                  {aiLoading && (
+                    <div className="result-card">
+                      <h3>AI Suggestions</h3>
+                      <div className="loading-state">
+                        <div className="loader"></div>
+                        <p>Loading AI suggestions...</p>
+                      </div>
+                    </div>
+                  )}
+                  {aiError && !aiLoading && (
+                    <div className="result-card">
+                      <h3>AI Status</h3>
+                      <p className="empty-note">{aiError}</p>
+                    </div>
+                  )}
                   {analysisResult.ai_error && (
                     <div className="result-card">
                       <h3>AI Status</h3>
@@ -560,12 +658,12 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
                         ))}
                       </div>
                     </div>
-                  ) : (
+                  ) : !aiLoading && !aiError ? (
                     <div className="result-card">
                       <h3>Optimization Suggestions</h3>
                       <p className="empty-note">No AI suggestions available for this code yet.</p>
                     </div>
-                  )}
+                  ) : null}
                 </>
               )}
 

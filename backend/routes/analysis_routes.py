@@ -35,24 +35,15 @@ def analyze_code():
             'suggestions': static.suggest_optimizations()
         }
         
-        # AI Optimization
-        logger.info("Generating AI suggestions")
-        ai = AIOptimizer(code, language, static_results)
-        ai_suggestions = ai.generate_optimization_suggestions()
-        data_structures = ai.suggest_data_structures()
-        
         response_payload = {
             'status': 'success',
             'static_analysis': static_results,
             'dynamic_analysis': {
                 'status': 'pending'
             },
-            'ai_suggestions': ai_suggestions,
-            'data_structure_recommendations': data_structures
+            'ai_suggestions': [],
+            'ai_status': 'pending'
         }
-
-        if ai.last_error:
-            response_payload['ai_error'] = ai.last_error
 
         return jsonify(response_payload), 200
     
@@ -93,6 +84,49 @@ def analyze_dynamic():
         return jsonify(response_payload), 200
     except Exception as e:
         logger.error(f"Dynamic analysis error: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+@analysis_bp.route('/ai', methods=['POST'])
+def analyze_ai():
+    """Manual endpoint for AI suggestions"""
+    try:
+        data = request.json
+        code = data.get('code', '').strip()
+        language = data.get('language', 'python').lower()
+        static_analysis = data.get('static_analysis')
+
+        if not code:
+            return jsonify({'error': 'Code parameter is required'}), 400
+
+        if language not in ['python', 'java', 'cpp', 'c++']:
+            return jsonify({'error': f'Unsupported language: {language}'}), 400
+
+        if not static_analysis:
+            static = StaticAnalyzer(code, language)
+            if not static.parse_code():
+                return jsonify({"error": f'Failed to parse {language} code'}), 400
+            static_analysis = {
+                'time_complexity': static.analyze_time_complexity(),
+                'space_complexity': static.analyze_space_complexity(),
+                'bottlenecks': static.detect_bottlenecks(),
+                'suggestions': static.suggest_optimizations()
+            }
+
+        logger.info("Generating AI suggestions")
+        ai = AIOptimizer(code, language, static_analysis)
+        ai_suggestions = ai.generate_optimization_suggestions()
+
+        response_payload = {
+            'status': 'success',
+            'ai_suggestions': ai_suggestions
+        }
+
+        if ai.last_error:
+            response_payload['ai_error'] = ai.last_error
+
+        return jsonify(response_payload), 200
+    except Exception as e:
+        logger.error(f"AI analysis error: {str(e)}")
         return jsonify({'error': str(e)}), 500
 
 @analysis_bp.route('/languages', methods=['GET'])
