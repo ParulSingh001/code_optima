@@ -1,0 +1,144 @@
+.bottlenecks-section {
+  background: white;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.section-header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 1.5rem;
+}
+
+.section-header h3 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #333;
+}
+
+.icon-success {
+  color: #10b981;
+  flex-shrink: 0;
+}
+
+.icon-warning {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.icon-error {
+  color: #ef4444;
+  flex-shrink: 0;
+}
+
+.icon-info {
+  color: #667eea;
+  flex-shrink: 0;
+}
+
+.empty-state {
+  text-align: center;
+  color: #666;
+  padding: 1rem 0;
+  margin: 0;
+}
+
+.bottlenecks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.bottleneck-item {
+  padding: 1rem;
+  border-radius: 8px;
+  border-left: 4px solid;
+  transition: all 0.3s ease;
+}
+
+.bottleneck-item.severity-high {
+  background: #fee2e2;
+  border-color: #ef4444;
+}
+
+.bottleneck-item.severity-medium {
+  background: #fef3c7;
+  border-color: #f59e0b;
+}
+
+.bottleneck-item.severity-low {
+  background: #dbeafe;
+  border-color: #667eea;
+}
+
+.bottleneck-item:hover {
+  transform: translateX(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.bottleneck-header {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 0.5rem;
+}
+
+.bottleneck-info h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  text-transform: capitalize;
+  color: #333;
+}
+
+.line-number {
+  display: block;
+  font-size: 0.8rem;
+  color: #666;
+  margin-top: 0.25rem;
+}
+
+.severity-badge {
+  padding: 0.25rem 0.75rem;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.severity-badge.severity-high {
+  background: #ef4444;
+  color: white;
+}
+
+.severity-badge.severity-medium {
+  background: #f59e0b;
+  color: white;
+}
+
+.severity-badge.severity-low {
+  background: #667eea;
+  color: white;
+}
+
+.bottleneck-message {
+  margin: 0.5rem 0 0 2.5rem;
+  font-size: 0.9rem;
+  color: #555;
+  line-height: 1.5;
+}
+
+@media (max-width: 768px) {
+  .bottleneck-header {
+    flex-wrap: wrap;
+  }
+
+  .severity-badge {
+    margin-left: 0;
+  }
+}

@@ -1,0 +1,87 @@
+.code-editor {
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  height: 500px;
+}
+
+.editor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.5rem;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.editor-header h3 {
+  font-size: 1.1rem;
+  margin: 0;
+  font-weight: 600;
+}
+
+.copy-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: white;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.3s ease;
+  font-size: 0.9rem;
+}
+
+.copy-button:hover {
+  background: rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.editor-textarea {
+  flex: 1;
+  padding: 1.5rem;
+  border: none;
+  font-family: 'Courier New', monospace;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  resize: none;
+  background: #f8f9fa;
+  color: #333;
+  outline: none;
+  overflow-y: auto;
+}
+
+.editor-textarea::selection {
+  background: #667eea;
+  color: white;
+}
+
+.editor-display {
+  flex: 1;
+  overflow-y: auto;
+  background: #1e1e1e;
+}
+
+.editor-display pre {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  font-size: 0.95rem !important;
+  line-height: 1.6 !important;
+}
+
+@media (max-width: 768px) {
+  .code-editor {
+    height: 400px;
+  }
+
+  .editor-header {
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+}
