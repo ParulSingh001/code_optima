@@ -285,7 +285,7 @@ class AIOptimizer:
         endpoint = f'{base_url}/chat/completions'
         logger.info('AI request start: provider=openrouter model=%s endpoint=%s', model, endpoint)
         start = time.perf_counter()
-        response = requests.post(
+            response = requests.post(
             endpoint,
             headers=headers,
             json={
@@ -303,7 +303,6 @@ class AIOptimizer:
                     },
                 ],
             },
-            timeout=timeout_seconds,
         )
         logger.info('AI request done: provider=openrouter status=%s duration=%.2fs', response.status_code, time.perf_counter() - start)
         if response.status_code == 429:
