@@ -12,11 +12,11 @@ function App() {
   const [selectedAnalysisId, setSelectedAnalysisId] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
 
+  // Always replace the selected id: opening "Code Analyzer" from the sidebar
+  // must start empty, not reload the analysis that was opened last.
   const navigateTo = (page, analysisId = null) => {
     setCurrentPage(page)
-    if (analysisId) {
-      setSelectedAnalysisId(analysisId)
-    }
+    setSelectedAnalysisId(analysisId)
   }
 
   const renderPage = () => {
@@ -28,7 +28,7 @@ function App() {
       case 'history':
         return <AnalysisHistory navigateTo={navigateTo} />
       case 'analysis-detail':
-        return <AnalysisDetail analysisId={selectedAnalysisId} navigateTo={navigateTo} />
+        return <AnalysisDetail key={selectedAnalysisId} analysisId={selectedAnalysisId} navigateTo={navigateTo} />
       default:
         return <Dashboard navigateTo={navigateTo} />
     }

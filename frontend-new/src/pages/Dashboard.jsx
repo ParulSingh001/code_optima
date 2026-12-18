@@ -1,51 +1,44 @@
 import { useEffect, useState } from 'react'
+import { getStats, listAnalyses } from '../services/api'
+import { complexityBadgeClass, languageLabel, timeAgo } from '../utils/format'
 import '../styles/pages.css'
 
 const Dashboard = ({ navigateTo }) => {
-  const [stats, setStats] = useState({
-    totalAnalyses: 0,
-    averageComplexity: 0,
-    recentAnalyses: []
-  })
+  const [stats, setStats] = useState(null)
+  const [recent, setRecent] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    // Fetch dashboard stats from backend
-    const fetchStats = async () => {
-      try {
-        // This will be implemented based on backend API
-        setStats({
-          totalAnalyses: 12,
-          averageComplexity: 'O(n log n)',
-          recentAnalyses: [
-            { id: 1, name: 'Quick Sort Algorithm', complexity: 'O(n log n)', timestamp: '2 hours ago' },
-            { id: 2, name: 'Binary Search', complexity: 'O(log n)', timestamp: '5 hours ago' },
-            { id: 3, name: 'Bubble Sort', complexity: 'O(n²)', timestamp: '1 day ago' },
-          ]
-        })
-        setLoading(false)
-      } catch (error) {
-        console.error('Error fetching stats:', error)
-        setLoading(false)
-      }
+    let cancelled = false
+    // Both requests run in parallel; the page waits for both.
+    Promise.all([getStats(), listAnalyses({ limit: 5 })])
+      .then(([statsData, page]) => {
+        if (cancelled) return
+        setStats(statsData)
+        setRecent(page.items)
+      })
+      .catch((err) => !cancelled && setError(err.message))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
     }
-
-    fetchStats()
   }, [])
+
+  const show = (value) => (loading ? '…' : value ?? '—')
 
   return (
     <div className="page-container">
       <div className="page-header">
         <h1>Dashboard</h1>
-        <p>Welcome to CodeOptima - Your AI-Powered Code Performance Analyzer</p>
+        <p>CodeOptima estimates the complexity of your code, measures how its running time grows, and suggests optimizations.</p>
       </div>
 
       <div className="dashboard-grid">
-        {/* Hero Section */}
         <div className="hero-section">
           <div className="hero-content">
             <h2>Analyze Your Code Performance</h2>
-            <p>Get instant insights about your code's efficiency, complexity, and optimization opportunities</p>
+            <p>Paste a function and see its Big-O estimate with an explanation, real timing measurements and AI suggestions.</p>
             <button className="btn btn-primary btn-large" onClick={() => navigateTo('analyzer')}>
               Start Analysis
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -56,7 +49,6 @@ const Dashboard = ({ navigateTo }) => {
           </div>
         </div>
 
-        {/* Stats Cards */}
         <div className="stats-grid">
           <div className="stat-card">
             <div className="stat-icon" style={{ background: 'rgba(99, 102, 241, 0.1)' }}>
@@ -67,10 +59,9 @@ const Dashboard = ({ navigateTo }) => {
             </div>
             <div className="stat-content">
               <p className="stat-label">Total Analyses</p>
-              <p className="stat-value">{stats.totalAnalyses}</p>
+              <p className="stat-value">{show(stats?.total_analyses)}</p>
             </div>
           </div>
-
           <div className="stat-card">
             <div className="stat-icon" style={{ background: 'rgba(236, 72, 153, 0.1)' }}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ec4899" strokeWidth="2">
@@ -78,11 +69,10 @@ const Dashboard = ({ navigateTo }) => {
               </svg>
             </div>
             <div className="stat-content">
-              <p className="stat-label">Avg Complexity</p>
-              <p className="stat-value">{stats.averageComplexity}</p>
+              <p className="stat-label">Most Common Time Complexity</p>
+              <p className="stat-value">{show(stats?.most_common_time_complexity)}</p>
             </div>
           </div>
-
           <div className="stat-card">
             <div className="stat-icon" style={{ background: 'rgba(16, 185, 129, 0.1)' }}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2">
@@ -90,48 +80,55 @@ const Dashboard = ({ navigateTo }) => {
               </svg>
             </div>
             <div className="stat-content">
-              <p className="stat-label">Improvements</p>
-              <p className="stat-value">8</p>
+              <p className="stat-label">AI Suggestions Received</p>
+              <p className="stat-value">{show(stats?.ai_suggestions)}</p>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Recent Analyses */}
       <div className="section">
         <div className="section-header">
           <h2>Recent Analyses</h2>
-          <button className="btn btn-secondary" onClick={() => navigateTo('history')}>
-            View All
-          </button>
+          {recent.length > 0 && (
+            <button className="btn btn-secondary" onClick={() => navigateTo('history')}>View All</button>
+          )}
         </div>
 
-        {loading ? (
-          <div className="loading">Loading analyses...</div>
+        {error ? (
+          <div className="error-message">{error}</div>
+        ) : loading ? (
+          <div className="loading">Loading recent analyses...</div>
+        ) : recent.length === 0 ? (
+          <div className="empty-state-card">
+            <h3>No analyses yet</h3>
+            <p>Every analysis you run is saved, and the latest ones appear here.</p>
+          </div>
         ) : (
           <div className="analyses-table">
             <table>
               <thead>
                 <tr>
-                  <th>Code Name</th>
+                  <th>Code</th>
+                  <th>Language</th>
                   <th>Time Complexity</th>
-                  <th>Status</th>
                   <th>Analyzed</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {stats.recentAnalyses.map((analysis) => (
+                {recent.map((analysis) => (
                   <tr key={analysis.id}>
                     <td className="name-cell">{analysis.name}</td>
-                    <td>{analysis.complexity}</td>
-                    <td><span className="badge badge-success">Completed</span></td>
-                    <td>{analysis.timestamp}</td>
+                    <td>{languageLabel(analysis.language)}</td>
                     <td>
-                      <button 
-                        className="btn-action"
-                        onClick={() => navigateTo('analysis-detail', analysis.id)}
-                      >
+                      <span className={`badge ${complexityBadgeClass(analysis.time_complexity)}`}>
+                        {analysis.time_complexity}
+                      </span>
+                    </td>
+                    <td>{timeAgo(analysis.created_at)}</td>
+                    <td>
+                      <button className="btn-action" onClick={() => navigateTo('analysis-detail', analysis.id)}>
                         View Details
                       </button>
                     </td>
@@ -143,7 +140,6 @@ const Dashboard = ({ navigateTo }) => {
         )}
       </div>
 
-      {/* Features Section */}
       <div className="section">
         <h2>Features</h2>
         <div className="features-grid">
@@ -154,19 +150,17 @@ const Dashboard = ({ navigateTo }) => {
               </svg>
             </div>
             <h3>Static Analysis</h3>
-            <p>Parse and analyze your code structure without execution</p>
+            <p>Estimates time and space complexity from the code structure, without running it, and explains each result.</p>
           </div>
-
           <div className="feature-card">
             <div className="feature-icon">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ec4899" strokeWidth="2">
                 <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
               </svg>
             </div>
-            <h3>Dynamic Analysis</h3>
-            <p>Execute code with different inputs to measure real performance</p>
+            <h3>Runtime Measurement</h3>
+            <p>Runs Python code on growing inputs and fits how the running time grows.</p>
           </div>
-
           <div className="feature-card">
             <div className="feature-icon">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2">
@@ -174,8 +168,8 @@ const Dashboard = ({ navigateTo }) => {
                 <polyline points="12 7 12 12 16 14"></polyline>
               </svg>
             </div>
-            <h3>AI Optimization</h3>
-            <p>Get intelligent suggestions for improving your code</p>
+            <h3>AI Suggestions</h3>
+            <p>Code-specific optimization tips from an LLM, with rule-based suggestions when AI is unavailable.</p>
           </div>
         </div>
       </div>

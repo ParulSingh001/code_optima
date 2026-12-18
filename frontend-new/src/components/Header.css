@@ -55,28 +55,3 @@
   background-clip: text;
   margin: 0;
 }
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.profile-btn {
-  background: linear-gradient(135deg, #6366f1, #ec4899);
-  border: none;
-  color: white;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.3s, box-shadow 0.3s;
-}
-
-.profile-btn:hover {
-  transform: scale(1.05);
-  box-shadow: 0 0 15px rgba(99, 102, 241, 0.5);
-}

@@ -8,33 +8,24 @@ class Config:
     FLASK_APP = 'app.py'
     SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
     JSON_SORT_KEYS = False
-    MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB max request size
+    MAX_CONTENT_LENGTH = 1 * 1024 * 1024  # 1 MB max request body (code itself is limited by MAX_INPUT_SIZE)
+    # Comma-separated list of frontend URLs allowed to call the API from a browser
+    CORS_ORIGINS = os.getenv('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
 
 class DevelopmentConfig(Config):
     """Development configuration"""
     DEBUG = True
     TESTING = False
-    MONGODB_URI = os.getenv('MONGODB_URI', 'mongodb://localhost:27017/codeoptima')
-    OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
-    ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY')
-    GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-    EXECUTION_TIMEOUT = 5
 
 class ProductionConfig(Config):
     """Production configuration"""
     DEBUG = False
     TESTING = False
-    MONGODB_URI = os.getenv('MONGODB_URI')
-    OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
-    ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY')
-    GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-    EXECUTION_TIMEOUT = 10
 
 class TestingConfig(Config):
     """Testing configuration"""
     DEBUG = True
     TESTING = True
-    MONGODB_URI = 'mongodb://localhost:27017/codeoptima_test'
 
 config = {
     'development': DevelopmentConfig,

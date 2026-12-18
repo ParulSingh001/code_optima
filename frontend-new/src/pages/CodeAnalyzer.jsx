@@ -1,11 +1,26 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import PerformanceChart from '../components/PerformanceChart'
+import ReasonList from '../components/ReasonList'
+import { MAX_CODE_LENGTH, analyzeCode, getAiSuggestions, getAnalysis, runDynamicAnalysis } from '../services/api'
+import { LANGUAGES, languageLabel, nameFromCode } from '../utils/format'
 import '../styles/pages.css'
 import '../styles/analyzer.css'
+
+const PLACEHOLDER = `Paste a Python, Java or C++ snippet.
+
+To measure real running time (Python only), define solve(data), e.g.:
+
+def solve(nums):
+    return sorted(nums)`
+
+const METHOD_LABELS = { 'python-ast': 'Python syntax tree (AST)', 'pattern-scan': 'Loop and bracket pattern scan' }
 
 const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
   const [code, setCode] = useState('')
   const [language, setLanguage] = useState('python')
-  const [analysisResult, setAnalysisResult] = useState(null)
+  // `result` is one saved analysis record. It keeps its own copy of the code it
+  // analyzed, so editing the editor afterwards never mixes old results with new code.
+  const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState('static')
@@ -14,476 +29,184 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState('')
 
-  const languages = ['python', 'java', 'cpp']
-  const STORAGE_KEY = 'codeoptima_analyses'
-
-  const normalizeAiSuggestions = (items) => {
-    if (!Array.isArray(items)) {
-      return []
-    }
-
-    return items
-      .map((item) => {
-        if (typeof item === 'string') {
-          const text = item.trim()
-          if (!text) return null
-          return {
-            title: 'Optimization',
-            description: text,
-            example: null,
-          }
-        }
-
-        if (!item || typeof item !== 'object') {
-          return null
-        }
-
-        const description = (item.suggestion || item.text || item.message || '').toString().trim()
-        if (!description) return null
-
-        return {
-          title: (item.category || 'Optimization').toString().trim() || 'Optimization',
-          description,
-          example: null,
-        }
-      })
-      .filter(Boolean)
-  }
-
-  const readStoredAnalyses = () => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      return stored ? JSON.parse(stored) : []
-    } catch (err) {
-      return []
-    }
-  }
-
-  const writeStoredAnalyses = (items) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  }
-
-  const deriveNameFromCode = (source) => {
-    const firstLine = source.split('\n').find((line) => line.trim())
-    if (!firstLine) return 'Untitled Analysis'
-    return firstLine.trim().slice(0, 60)
-  }
-
-  const saveAnalysisRecord = (record) => {
-    const existing = readStoredAnalyses()
-    writeStoredAnalyses([record, ...existing])
-  }
-
-  const updateAnalysisRecord = (id, updater) => {
-    const existing = readStoredAnalyses()
-    const updated = existing.map((item) => {
-      if (item.id !== id) return item
-      return updater(item)
-    })
-    writeStoredAnalyses(updated)
-  }
-
-  const toFriendlyRateLimit = (message) => {
-    if (!message) return message
-    const normalized = message.toLowerCase()
-    if (normalized.includes('429') || normalized.includes('rate limit')) {
-      return 'Rate limit reached. Please try again in a moment.'
-    }
-    return message
-  }
-
+  // Opened from History: load the saved analysis from the server and restore everything.
   useEffect(() => {
     if (!analysisId) return
-    const stored = readStoredAnalyses()
-    const match = stored.find((item) => String(item.id) === String(analysisId))
-    if (!match) return
-
-    setCode(match.code || '')
-    setLanguage(match.language || 'python')
-    setAnalysisResult(null)
-    setError('')
-    setDynamicError('')
+    let cancelled = false // ignore the answer if the user navigates away before it arrives
+    setLoading(true)
+    getAnalysis(analysisId)
+      .then((record) => {
+        if (cancelled) return
+        setCode(record.code)
+        setLanguage(record.language)
+        setResult(record)
+        setActiveTab('static')
+      })
+      .catch((err) => !cancelled && setError(err.message))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
   }, [analysisId])
+
+  /** Change one part of the current result (the backend has already saved it). */
+  const updateResult = (id, changes) => {
+    // Ignore late answers for an analysis that is no longer on screen.
+    setResult((previous) => (previous && previous.id === id ? { ...previous, ...changes } : previous))
+  }
 
   const handleAnalyze = async () => {
     if (!code.trim()) {
-      setError('Please enter some code to analyze')
+      setError('Please paste some code to analyze.')
+      return
+    }
+    if (code.length > MAX_CODE_LENGTH) {
+      setError(`Code is too long (${code.length.toLocaleString()} characters). The limit is ${MAX_CODE_LENGTH.toLocaleString()}.`)
       return
     }
 
     setLoading(true)
     setError('')
-    setAnalysisResult(null)
     setDynamicError('')
     setAiError('')
-
     try {
-      const response = await fetch('http://localhost:5000/api/analyze', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          code: code,
-          language: language,
-        }),
-      })
-
-      let data = null
-      try {
-        data = await response.json()
-      } catch (parseError) {
-        data = null
-      }
-
-      if (!response.ok) {
-        const message = data?.error || 'Analysis failed'
-        throw new Error(message)
-      }
-      if (data.status !== 'success') {
-        throw new Error(data.error || 'Analysis failed')
-      }
-
-      const staticAnalysis = data.static_analysis || {}
-      const dynamicAnalysis = data.dynamic_analysis || {}
-      const testResults = (dynamicAnalysis.test_results || []).map((result) => ({
-        inputSize: result.input_size,
-        executionTime: result.execution_time,
-        success: result.success,
-        error: result.error,
-      }))
-      const timeComplexity = staticAnalysis.time_complexity?.estimated_complexity || 'Unknown'
-      const spaceComplexity = staticAnalysis.space_complexity?.estimated_complexity || 'Unknown'
-
-      const issues = (staticAnalysis.bottlenecks || []).map((issue) => ({
-        severity: issue.severity || 'medium',
-        name: issue.type || 'Potential bottleneck',
-        description: issue.message || 'Potential performance issue detected',
-      }))
-
-      const suggestions = normalizeAiSuggestions([])
-
-      const analysisId = Date.now()
-      const createdAt = new Date().toISOString()
-      const record = {
-        id: analysisId,
-        name: deriveNameFromCode(code),
-        language: language,
-        timeComplexity: timeComplexity,
-        spaceComplexity: spaceComplexity,
-        status: 'completed',
-        timestamp: createdAt,
-        issues: issues.length,
-        suggestions: suggestions.length,
-        code: code,
-        static_analysis: staticAnalysis,
-        dynamic_analysis: {
-          status: dynamicAnalysis.status || 'pending',
-          empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
-          test_results: testResults,
-        },
-        ai_suggestions: [],
-        ai_status: 'pending',
-      }
-
-      saveAnalysisRecord(record)
-
-      setAnalysisResult({
-        id: analysisId,
-        time_complexity: timeComplexity,
-        space_complexity: spaceComplexity,
-        issues: issues,
-        suggestions: suggestions,
-        ai_error: null,
-        static_analysis: staticAnalysis,
-        patterns: [],
-        dynamic_analysis: {
-          status: dynamicAnalysis.status || 'pending',
-          empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
-          test_results: testResults,
-        },
+      const data = await analyzeCode(code, language)
+      // Same shape as GET /api/history/<id>, so restored and fresh results render the same way.
+      setResult({
+        id: data.analysis_id,
+        name: nameFromCode(code),
+        language,
+        code,
+        created_at: data.created_at,
+        static_analysis: data.static_analysis,
+        dynamic_analysis: null,
+        ai: null,
       })
       setActiveTab('static')
     } catch (err) {
-      setError('Error analyzing code: ' + err.message)
-      console.error(err)
+      setError(err.message)
     } finally {
       setLoading(false)
     }
   }
 
-  const handleClear = () => {
-    setCode('')
-    setAnalysisResult(null)
-    setError('')
-    setDynamicError('')
-    setAiError('')
-  }
-
-  const handleTabChange = (tabName) => {
-    setActiveTab(tabName)
-    if (tabName === 'dynamic') {
-      triggerDynamicAnalysis()
-    }
-    if (tabName === 'ai') {
-      triggerAiSuggestions()
-    }
-  }
-
-  const triggerAiSuggestions = async () => {
-    if (!analysisResult || aiLoading) {
-      return
-    }
-
-    if (analysisResult.suggestions && analysisResult.suggestions.length > 0) {
-      return
-    }
-
-    setAiLoading(true)
-    setAiError('')
-    try {
-      const response = await fetch('http://localhost:5000/api/ai', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          code: code,
-          language: language,
-          static_analysis: analysisResult?.static_analysis,
-        }),
-      })
-
-
-      let data = null
-      try {
-        data = await response.json()
-      } catch (parseError) {
-        data = null
-      }
-
-      if (!response.ok) {
-        const message = data?.error || 'AI suggestions failed'
-        throw new Error(message)
-      }
-      if (data.status !== 'success') {
-        throw new Error(data.error || 'AI suggestions failed')
-      }
-
-      const suggestions = normalizeAiSuggestions(data.ai_suggestions)
-      setAnalysisResult((prev) => {
-        if (!prev) return prev
-        return {
-          ...prev,
-          suggestions: suggestions,
-          ai_error: toFriendlyRateLimit(data.ai_error || null),
-        }
-      })
-
-      if (analysisResult?.id) {
-        updateAnalysisRecord(analysisResult.id, (item) => ({
-          ...item,
-          ai_suggestions: data.ai_suggestions || [],
-          suggestions: suggestions.length,
-        }))
-      }
-    } catch (err) {
-      const message = err.message || 'AI suggestions failed'
-      setAiError(toFriendlyRateLimit(message))
-      setAnalysisResult((prev) => {
-        if (!prev) return prev
-        return {
-          ...prev,
-          ai_error: toFriendlyRateLimit(message),
-        }
-      })
-    } finally {
-      setAiLoading(false)
-    }
-  }
-
-  const triggerDynamicAnalysis = async () => {
-    if (!analysisResult || dynamicLoading) {
-      return
-    }
-
-    const existingResults = analysisResult.dynamic_analysis?.test_results || []
-    if (existingResults.length > 0) {
-      return
-    }
-
+  const loadDynamic = async (record) => {
+    if (dynamicLoading || record.dynamic_analysis || record.language !== 'python') return
     setDynamicLoading(true)
     setDynamicError('')
     try {
-      const response = await fetch('http://localhost:5000/api/dynamic', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          code: code,
-          language: language,
-        }),
-      })
-
-      let data = null
-      try {
-        data = await response.json()
-      } catch (parseError) {
-        data = null
-      }
-
-      if (!response.ok) {
-        const message = data?.error || 'Dynamic analysis failed'
-        throw new Error(message)
-      }
-      if (data.status !== 'success') {
-        throw new Error(data.error || 'Dynamic analysis failed')
-      }
-
-      const dynamicAnalysis = data.dynamic_analysis || {}
-      const testResults = (dynamicAnalysis.test_results || []).map((result) => ({
-        inputSize: result.input_size,
-        executionTime: result.execution_time,
-        success: result.success,
-        error: result.error,
-      }))
-
-      setAnalysisResult((prev) => {
-        if (!prev) return prev
-        return {
-          ...prev,
-          dynamic_analysis: {
-            status: 'complete',
-            empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
-            test_results: testResults,
-          },
-        }
-      })
-      if (analysisResult?.id) {
-        updateAnalysisRecord(analysisResult.id, (item) => ({
-          ...item,
-          dynamic_analysis: {
-            status: 'complete',
-            empirical_complexity: dynamicAnalysis.empirical_complexity || 'Unavailable',
-            test_results: testResults,
-          },
-        }))
-      }
-      if (data.dynamic_error) {
-        setDynamicError(toFriendlyRateLimit(data.dynamic_error))
-      }
+      const data = await runDynamicAnalysis(record.code, record.language, record.id)
+      updateResult(record.id, { dynamic_analysis: { ...data.dynamic_analysis, error: data.dynamic_error || null } })
     } catch (err) {
-      setDynamicError(toFriendlyRateLimit(err.message || 'Dynamic analysis failed'))
-      if (analysisResult?.id) {
-        updateAnalysisRecord(analysisResult.id, (item) => ({
-          ...item,
-          dynamic_analysis: {
-            ...(item.dynamic_analysis || {}),
-            status: 'error',
-          },
-        }))
-      }
-      setAnalysisResult((prev) => {
-        if (!prev) return prev
-        return {
-          ...prev,
-          dynamic_analysis: {
-            ...(prev.dynamic_analysis || {}),
-            status: 'error',
-          },
-        }
-      })
+      setDynamicError(err.message)
     } finally {
       setDynamicLoading(false)
     }
   }
 
+  const loadAi = async (record) => {
+    if (aiLoading || record.ai) return
+    setAiLoading(true)
+    setAiError('')
+    try {
+      const data = await getAiSuggestions(record.code, record.language, record.static_analysis, record.id)
+      updateResult(record.id, {
+        ai: { suggestions: data.ai_suggestions || [], error: data.ai_error || null, provider: data.ai_provider || null },
+      })
+    } catch (err) {
+      setAiError(err.message)
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
+  const handleTabChange = (tab) => {
+    setActiveTab(tab)
+    if (!result) return
+    if (tab === 'dynamic') loadDynamic(result)
+    if (tab === 'ai') loadAi(result)
+  }
+
+  const handleClear = () => {
+    setCode('')
+    setResult(null)
+    setError('')
+    setDynamicError('')
+    setAiError('')
+  }
+
+  const codeChanged = result && (code !== result.code || language !== result.language)
+  const staticAnalysis = result?.static_analysis || {}
+  const time = staticAnalysis.time_complexity || {}
+  const space = staticAnalysis.space_complexity || {}
+  const bottlenecks = staticAnalysis.bottlenecks || []
+  const staticTips = staticAnalysis.suggestions || []
+  const dynamic = result?.dynamic_analysis
+  const ai = result?.ai
+
   return (
     <div className="page-container">
       <div className="page-header">
         <h1>Code Analyzer</h1>
-        <p>Paste your code and analyze its performance characteristics</p>
+        <p>Estimate time and space complexity, measure real running time, and get optimization suggestions.</p>
       </div>
 
       <div className="analyzer-layout">
-        {/* Input Section */}
+        {/* Input */}
         <div className="input-section">
           <div className="section-card">
             <div className="card-header">
               <h3>Source Code</h3>
-              <select 
-                value={language} 
-                onChange={(e) => setLanguage(e.target.value)}
-                className="language-select"
-              >
-                {languages.map(lang => (
-                  <option key={lang} value={lang}>
-                    {lang.toUpperCase()}
-                  </option>
+              <select value={language} onChange={(e) => setLanguage(e.target.value)} className="language-select">
+                {LANGUAGES.map((id) => (
+                  <option key={id} value={id}>{languageLabel(id)}</option>
                 ))}
               </select>
             </div>
 
             <textarea
               className="code-editor"
-              placeholder="Paste your code here..."
+              placeholder={PLACEHOLDER}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               spellCheck="false"
             />
+            <p className={`char-count ${code.length > MAX_CODE_LENGTH ? 'over-limit' : ''}`}>
+              {code.length.toLocaleString()} / {MAX_CODE_LENGTH.toLocaleString()} characters
+            </p>
 
             {error && <div className="error-message">{error}</div>}
 
             <div className="button-group">
-              <button 
-                className="btn btn-primary"
-                onClick={handleAnalyze}
-                disabled={loading}
-              >
+              <button className="btn btn-primary" onClick={handleAnalyze} disabled={loading}>
                 {loading ? 'Analyzing...' : 'Analyze Code'}
               </button>
-              <button 
-                className="btn btn-secondary"
-                onClick={handleClear}
-              >
+              <button className="btn btn-secondary" onClick={handleClear} disabled={loading}>
                 Clear
               </button>
             </div>
           </div>
         </div>
 
-        {/* Results Section */}
+        {/* Results */}
         <div className="results-section">
           <div className="results-tabs">
-            <button
-              className={`results-tab ${activeTab === 'static' ? 'active' : ''}`}
-              onClick={() => handleTabChange('static')}
-            >
+            <button className={`results-tab ${activeTab === 'static' ? 'active' : ''}`} onClick={() => handleTabChange('static')}>
               Static Analysis
             </button>
-            <button
-              className={`results-tab ${activeTab === 'dynamic' ? 'active' : ''}`}
-              onClick={() => handleTabChange('dynamic')}
-            >
-              Dynamic Analysis
-              {dynamicLoading && <span className="tab-indicator">Loading</span>}
+            <button className={`results-tab ${activeTab === 'dynamic' ? 'active' : ''}`} onClick={() => handleTabChange('dynamic')}>
+              Runtime Measurement
+              {dynamicLoading && <span className="tab-indicator">Running</span>}
             </button>
-            <button
-              className={`results-tab ${activeTab === 'ai' ? 'active' : ''}`}
-              onClick={() => handleTabChange('ai')}
-            >
+            <button className={`results-tab ${activeTab === 'ai' ? 'active' : ''}`} onClick={() => handleTabChange('ai')}>
               AI Suggestions
               {aiLoading && <span className="tab-indicator">Loading</span>}
             </button>
           </div>
 
-          {!analysisResult && !loading && (
+          {!result && !loading && (
             <div className="empty-state">
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2">
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z"></path>
-              </svg>
-              <p>Paste your code and click "Analyze Code" to get started</p>
+              <p>Paste your code and click "Analyze Code" to get started.</p>
             </div>
           )}
 
@@ -494,183 +217,139 @@ const CodeAnalyzer = ({ navigateTo, analysisId = null }) => {
             </div>
           )}
 
-          {analysisResult && (
+          {result && !loading && (
             <div className="analysis-results">
-              {activeTab === 'static' && (
-                <>
-                  <div className="result-card">
-                    <h3>Complexity Analysis</h3>
-                    <div className="complexity-grid">
-                      <div className="complexity-item">
-                        <label>Time Complexity</label>
-                        <div className="complexity-value">{analysisResult.time_complexity || 'Calculating...'}</div>
-                      </div>
-                      <div className="complexity-item">
-                        <label>Space Complexity</label>
-                        <div className="complexity-value">{analysisResult.space_complexity || 'Calculating...'}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {analysisResult.issues && analysisResult.issues.length > 0 && (
-                    <div className="result-card">
-                      <h3>Detected Issues</h3>
-                      <div className="issues-list">
-                        {analysisResult.issues.map((issue, index) => (
-                          <div key={index} className={`issue-item issue-${issue.severity}`}>
-                            <span className="issue-icon">⚠️</span>
-                            <div className="issue-content">
-                              <p className="issue-title">{issue.name}</p>
-                              <p className="issue-description">{issue.description}</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {analysisResult.patterns && analysisResult.patterns.length > 0 && (
-                    <div className="result-card">
-                      <h3>Algorithm Patterns Detected</h3>
-                      <div className="patterns-list">
-                        {analysisResult.patterns.map((pattern, index) => (
-                          <div key={index} className="pattern-badge">
-                            {pattern}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {activeTab === 'dynamic' && (
-                <div className="result-card">
-                  <h3>Dynamic Analysis</h3>
-                  {dynamicLoading && (
-                    <div className="loading-state">
-                      <div className="loader"></div>
-                      <p>Running dynamic analysis...</p>
-                    </div>
-                  )}
-                  {dynamicError && !dynamicLoading && (
-                    <div className="dynamic-warning">
-                      {dynamicError}
-                    </div>
-                  )}
-                  {!analysisResult.dynamic_analysis.test_results.some((result) => result.success) && (
-                    <div className="dynamic-warning">
-                      Dynamic execution is not supported for this language yet.
-                    </div>
-                  )}
-                  <div className="dynamic-summary">
-                    <label>Empirical Complexity</label>
-                    <div className="dynamic-value">
-                      {analysisResult.dynamic_analysis.empirical_complexity}
-                    </div>
-                  </div>
-
-                  <div className="performance-graph">
-                    {(analysisResult.dynamic_analysis.test_results || []).map((result, index) => {
-                      const maxTime = Math.max(
-                        1,
-                        ...(analysisResult.dynamic_analysis.test_results || []).map((item) => item.executionTime || 0)
-                      )
-                      const width = result.executionTime
-                        ? Math.max(4, (result.executionTime / maxTime) * 100)
-                        : 4
-                      const label = result.inputSize ?? 'N/A'
-                      return (
-                        <div key={index} className="performance-row">
-                          <div className="performance-label">Input {label}</div>
-                          <div className="performance-bar">
-                            <span style={{ width: `${width}%` }}></span>
-                          </div>
-                          <div className="performance-time">
-                            {result.executionTime ? `${result.executionTime.toFixed(4)}s` : 'N/A'}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  <div className="performance-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Input Size</th>
-                          <th>Execution Time (s)</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(analysisResult.dynamic_analysis.test_results || []).map((result, index) => (
-                          <tr key={index}>
-                            <td>{result.inputSize ?? 'N/A'}</td>
-                            <td>{result.executionTime ? result.executionTime.toFixed(4) : 'N/A'}</td>
-                            <td>{result.success ? 'OK' : result.error || 'Failed'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+              {codeChanged && (
+                <div className="dynamic-warning">
+                  You edited the code after this analysis. Click "Analyze Code" to refresh the results.
                 </div>
               )}
 
-              {activeTab === 'ai' && (
+              {/* ---------------- Static ---------------- */}
+              {activeTab === 'static' && (
                 <>
-                  {aiLoading && (
-                    <div className="result-card">
-                      <h3>AI Suggestions</h3>
-                      <div className="loading-state">
-                        <div className="loader"></div>
-                        <p>Loading AI suggestions...</p>
+                  <div className="result-card">
+                    <h3>Complexity Estimate</h3>
+                    <div className="complexity-grid">
+                      <div className="complexity-item">
+                        <label>Time Complexity</label>
+                        <div className="complexity-value">{time.estimated_complexity}</div>
+                      </div>
+                      <div className="complexity-item">
+                        <label>Space Complexity</label>
+                        <div className="complexity-value">{space.estimated_complexity}</div>
                       </div>
                     </div>
-                  )}
-                  {aiError && !aiLoading && (
-                    <div className="result-card">
-                      <h3>AI Status</h3>
-                      <p className="empty-note">{aiError}</p>
-                    </div>
-                  )}
-                  {analysisResult.ai_error && (
-                    <div className="result-card">
-                      <h3>AI Status</h3>
-                      <p className="empty-note">{analysisResult.ai_error}</p>
-                    </div>
-                  )}
-                  {analysisResult.suggestions && analysisResult.suggestions.length > 0 ? (
-                    <div className="result-card">
-                      <h3>Optimization Suggestions</h3>
-                      <div className="suggestions-list">
-                        {analysisResult.suggestions.map((suggestion, index) => (
-                          <div key={index} className="suggestion-item">
-                            <span className="suggestion-icon">💡</span>
-                            <div className="suggestion-content">
-                              <p className="suggestion-title">{suggestion.title}</p>
-                              <p className="suggestion-description">{suggestion.description}</p>
-                              {suggestion.example && (
-                                <pre className="suggestion-example"><code>{suggestion.example}</code></pre>
-                              )}
+                    <ReasonList title="Why this time complexity?" reasons={time.reasons} />
+                    <ReasonList title="Why this space complexity?" reasons={space.reasons} />
+                    {time.method && (
+                    <p className="meta-line">
+                      Max loop nesting: {time.nested_loops} · Recursive calls: {time.recursive_call_sites} ·
+                      Method: {METHOD_LABELS[time.method] || time.method}
+                    </p>
+                    )}
+                  </div>
+
+                  <div className="result-card">
+                    <h3>Performance Issues</h3>
+                    {bottlenecks.length === 0 ? (
+                      <p className="empty-note">No performance issues detected.</p>
+                    ) : (
+                      <div className="issues-list">
+                        {bottlenecks.map((issue) => (
+                          <div key={`${issue.type}-${issue.line}`} className={`issue-item issue-${issue.severity}`}>
+                            <span className="issue-icon">⚠️</span>
+                            <div className="issue-content">
+                              <p className="issue-title">Line {issue.line} · {issue.severity} severity</p>
+                              <p className="issue-description">{issue.message}</p>
                             </div>
                           </div>
                         ))}
                       </div>
-                    </div>
-                  ) : !aiLoading && !aiError ? (
-                    <div className="result-card">
-                      <h3>Optimization Suggestions</h3>
-                      <p className="empty-note">No AI suggestions available for this code yet.</p>
-                    </div>
-                  ) : null}
+                    )}
+                    {staticTips.length > 0 && (
+                      <ReasonList title="How to improve" reasons={staticTips} />
+                    )}
+                  </div>
                 </>
               )}
 
-              <button 
-                className="btn btn-primary"
-                onClick={() => navigateTo('history')}
-              >
+              {/* ---------------- Dynamic ---------------- */}
+              {activeTab === 'dynamic' && (
+                <div className="result-card">
+                  <h3>Runtime Measurement</h3>
+                  {result.language !== 'python' ? (
+                    <p className="empty-note">Runtime measurement is available for Python code only.</p>
+                  ) : dynamicLoading ? (
+                    <div className="loading-state">
+                      <div className="loader"></div>
+                      <p>Running your code with growing inputs (n = 8, 16, 32 ...). This can take up to a minute.</p>
+                    </div>
+                  ) : dynamicError ? (
+                    <>
+                      <div className="error-message">{dynamicError}</div>
+                      <button className="btn btn-secondary" onClick={() => loadDynamic(result)}>Try Again</button>
+                    </>
+                  ) : dynamic ? (
+                    <>
+                      {dynamic.error && <div className="dynamic-warning">{dynamic.error}</div>}
+                      <div className="dynamic-summary">
+                        <label>Measured complexity</label>
+                        <div className="dynamic-value">{dynamic.empirical_complexity}</div>
+                      </div>
+                      {dynamic.growth_exponent !== null && dynamic.growth_exponent !== undefined && (
+                        <p className="meta-line">
+                          Running time grows like n<sup>{dynamic.growth_exponent}</sup> (slope of log(time) against log(n)).
+                        </p>
+                      )}
+                      {dynamic.input_expression && (
+                        <p className="meta-line">
+                          Input: <code>{dynamic.input_expression}</code> ({dynamic.input_source === 'ai' ? 'generated by AI' : 'default rule'})
+                        </p>
+                      )}
+                      <PerformanceChart results={dynamic.test_results} />
+                    </>
+                  ) : null}
+                </div>
+              )}
+
+              {/* ---------------- AI ---------------- */}
+              {activeTab === 'ai' && (
+                <div className="result-card">
+                  <h3>Optimization Suggestions</h3>
+                  {aiLoading ? (
+                    <div className="loading-state">
+                      <div className="loader"></div>
+                      <p>Asking the AI for suggestions. Free models can take up to a minute.</p>
+                    </div>
+                  ) : aiError ? (
+                    <>
+                      <div className="error-message">{aiError}</div>
+                      <button className="btn btn-secondary" onClick={() => loadAi(result)}>Try Again</button>
+                    </>
+                  ) : ai ? (
+                    <>
+                      {ai.error && <div className="dynamic-warning">{ai.error}</div>}
+                      <div className="suggestions-list">
+                        {ai.suggestions.map((item, index) => (
+                          <div key={index} className="suggestion-item">
+                            <span className={`badge priority-badge priority-${item.priority}`}>{item.priority}</span>
+                            <div className="suggestion-content">
+                              <p className="suggestion-title">{item.category}</p>
+                              <p className="suggestion-description">{item.suggestion}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="meta-line">
+                        {ai.provider ? `Generated by ${ai.provider}. AI output can be wrong: review it before applying.` : 'Rule-based suggestions from the static analysis.'}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              )}
+
+              <button className="btn btn-secondary" onClick={() => navigateTo('history')}>
                 View Analysis History
               </button>
             </div>

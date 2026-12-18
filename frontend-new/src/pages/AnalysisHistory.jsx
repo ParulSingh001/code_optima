@@ -1,51 +1,57 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { deleteAnalysis, listAnalyses } from '../services/api'
+import { LANGUAGES, complexityBadgeClass, languageLabel } from '../utils/format'
 import '../styles/pages.css'
 import '../styles/history.css'
 
+const PAGE_SIZE = 50
+
 const AnalysisHistory = ({ navigateTo }) => {
   const [analyses, setAnalyses] = useState([])
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
+  const [error, setError] = useState('')
+  const [languageFilter, setLanguageFilter] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
-  const STORAGE_KEY = 'codeoptima_analyses'
 
+  // Searching and filtering happen in the database. The request waits 300 ms after
+  // the last keystroke ("debounce"), so typing a word sends one request, not one per letter.
   useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        const parsed = stored ? JSON.parse(stored) : []
-        const sorted = parsed.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-        setAnalyses(sorted)
-        setLoading(false)
-      } catch (error) {
-        console.error('Error fetching history:', error)
-        setLoading(false)
-      }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      setLoading(true)
+      listAnalyses({
+        search: searchTerm.trim(),
+        language: languageFilter === 'all' ? '' : languageFilter,
+        limit: PAGE_SIZE,
+      })
+        .then((page) => {
+          if (cancelled) return
+          setAnalyses(page.items)
+          setTotal(page.total)
+          setError('')
+        })
+        .catch((err) => !cancelled && setError(err.message))
+        .finally(() => !cancelled && setLoading(false))
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
     }
+  }, [searchTerm, languageFilter])
 
-    fetchHistory()
-  }, [])
-
-  const filteredAnalyses = analyses.filter(analysis => {
-    const matchesSearch = analysis.name.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesFilter = filter === 'all' || analysis.status === filter
-    return matchesSearch && matchesFilter
-  })
-
-  const getComplexityBadgeClass = (complexity) => {
-    if (complexity.includes('n²') || complexity.includes('n³')) return 'badge-warning'
-    if (complexity.includes('n log n')) return 'badge-success'
-    if (complexity.includes('log n') || complexity.includes('1)')) return 'badge-success'
-    return 'badge-info'
-  }
-
-  const handleDelete = (id) => {
-    if (confirm('Are you sure you want to delete this analysis?')) {
-      const updated = analyses.filter(a => a.id !== id)
-      setAnalyses(updated)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+  const handleDelete = async (id) => {
+    if (!window.confirm('Delete this analysis from your history? This cannot be undone.')) return
+    try {
+      await deleteAnalysis(id)
+      setAnalyses((current) => current.filter((analysis) => analysis.id !== id))
+      setTotal((count) => count - 1)
+    } catch (err) {
+      setError(err.message)
     }
   }
+
+  const isFiltered = searchTerm.trim() !== '' || languageFilter !== 'all'
 
   return (
     <div className="page-container">
@@ -64,7 +70,7 @@ const AnalysisHistory = ({ navigateTo }) => {
             </svg>
             <input
               type="text"
-              placeholder="Search analyses..."
+              placeholder="Search by name or code..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="search-input"
@@ -72,46 +78,50 @@ const AnalysisHistory = ({ navigateTo }) => {
           </div>
 
           <div className="filter-buttons">
-            <button
-              className={`filter-btn ${filter === 'all' ? 'active' : ''}`}
-              onClick={() => setFilter('all')}
-            >
-              All
-            </button>
-            <button
-              className={`filter-btn ${filter === 'completed' ? 'active' : ''}`}
-              onClick={() => setFilter('completed')}
-            >
-              Completed
-            </button>
+            {['all', ...LANGUAGES].map((id) => (
+              <button
+                key={id}
+                className={`filter-btn ${languageFilter === id ? 'active' : ''}`}
+                onClick={() => setLanguageFilter(id)}
+              >
+                {id === 'all' ? 'All' : languageLabel(id)}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
       {/* Analyses List */}
-      {loading ? (
+      {error && <div className="error-message">{error}</div>}
+
+      {loading && analyses.length === 0 ? (
         <div className="loading">Loading analysis history...</div>
-      ) : filteredAnalyses.length === 0 ? (
+      ) : analyses.length === 0 ? (
         <div className="empty-state-card">
           <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2">
             <path d="M20 21H4a2 2 0 0 1-2-2V5c0-1.1.9-2 2-2h4l2-3h4l2 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2z"></path>
             <circle cx="12" cy="13" r="4"></circle>
           </svg>
-          <h3>No analyses found</h3>
-          <p>Try adjusting your filters or search term</p>
+          <h3>{isFiltered ? 'No analyses match your search' : 'No analyses yet'}</h3>
+          <p>{isFiltered ? 'Try another search term or language filter.' : 'Every analysis you run is saved here.'}</p>
         </div>
       ) : (
+        <>
+        <p className="meta-line">
+          Showing {analyses.length} of {total} {total === 1 ? 'analysis' : 'analyses'}
+        </p>
         <div className="analyses-grid">
-          {filteredAnalyses.map((analysis) => (
+          {analyses.map((analysis) => {
+            return (
             <div key={analysis.id} className="analysis-card">
               <div className="card-top">
                 <div className="analysis-title">
                   <h3>{analysis.name}</h3>
-                  <span className="language-badge">{analysis.language}</span>
+                  <span className="language-badge">{languageLabel(analysis.language)}</span>
                 </div>
                 <button
                   className="btn-action-menu"
-                  title="Delete"
+                  title="Delete analysis"
                   onClick={() => handleDelete(analysis.id)}
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -128,14 +138,14 @@ const AnalysisHistory = ({ navigateTo }) => {
                 <div className="complexity-row">
                   <div className="complexity-col">
                     <label>Time Complexity</label>
-                    <span className={`badge ${getComplexityBadgeClass(analysis.timeComplexity)}`}>
-                      {analysis.timeComplexity}
+                    <span className={`badge ${complexityBadgeClass(analysis.time_complexity)}`}>
+                      {analysis.time_complexity}
                     </span>
                   </div>
                   <div className="complexity-col">
                     <label>Space Complexity</label>
-                    <span className={`badge ${getComplexityBadgeClass(analysis.spaceComplexity)}`}>
-                      {analysis.spaceComplexity}
+                    <span className={`badge ${complexityBadgeClass(analysis.space_complexity)}`}>
+                      {analysis.space_complexity}
                     </span>
                   </div>
                 </div>
@@ -143,17 +153,17 @@ const AnalysisHistory = ({ navigateTo }) => {
                 <div className="stats-row">
                   <div className="stat">
                     <span className="stat-icon">⚠️</span>
-                    <span>{analysis.issues} issues</span>
+                    <span>{analysis.issue_count} {analysis.issue_count === 1 ? 'issue' : 'issues'}</span>
                   </div>
                   <div className="stat">
                     <span className="stat-icon">💡</span>
-                    <span>{analysis.suggestions} suggestions</span>
+                    <span>{analysis.ai_suggestion_count} AI {analysis.ai_suggestion_count === 1 ? 'suggestion' : 'suggestions'}</span>
                   </div>
                 </div>
 
                 <div className="timestamp">
-                  {new Date(analysis.timestamp).toLocaleDateString()} at{' '}
-                  {new Date(analysis.timestamp).toLocaleTimeString()}
+                  {new Date(analysis.created_at).toLocaleDateString()} at{' '}
+                  {new Date(analysis.created_at).toLocaleTimeString()}
                 </div>
               </div>
 
@@ -166,8 +176,10 @@ const AnalysisHistory = ({ navigateTo }) => {
                 </button>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
+        </>
       )}
     </div>
   )

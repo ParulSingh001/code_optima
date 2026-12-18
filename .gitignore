@@ -5,6 +5,7 @@
 # =========================
 
 venv/
+.venv/
 env/
 ENV/
 env.bak/
@@ -17,7 +18,7 @@ venv.bak/
 
 # =========================
 
-**pycache**/
+__pycache__/
 *.py[cod]
 *$py.class
 *.so
@@ -156,3 +157,6 @@ coverage.xml
 /build
 /dist
 /out
+
+# Local SQLite database (Flask instance folder)
+instance/

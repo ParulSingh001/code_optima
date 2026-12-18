@@ -1,99 +1,60 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import PerformanceChart from '../components/PerformanceChart'
+import ReasonList from '../components/ReasonList'
+import { getAnalysis } from '../services/api'
+import { languageLabel } from '../utils/format'
 import '../styles/pages.css'
+import '../styles/analyzer.css'
 import '../styles/analysis-detail.css'
 
 const AnalysisDetail = ({ analysisId, navigateTo }) => {
-  const [analysisData, setAnalysisData] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [analysis, setAnalysis] = useState(null)
+  const [loading, setLoading] = useState(Boolean(analysisId))
+  const [error, setError] = useState(analysisId ? '' : 'No analysis was selected.')
   const [activeTab, setActiveTab] = useState('overview')
-  const STORAGE_KEY = 'codeoptima_analyses'
 
   useEffect(() => {
-    const fetchAnalysis = async () => {
-      try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        const parsed = stored ? JSON.parse(stored) : []
-        const match = parsed.find((item) => String(item.id) === String(analysisId))
-
-        if (!match) {
-          setAnalysisData(null)
-          setLoading(false)
-          return
-        }
-
-        const staticAnalysis = match.static_analysis || {}
-        const bottlenecks = staticAnalysis.bottlenecks || []
-        const patterns = staticAnalysis.time_complexity?.patterns || []
-        const issues = bottlenecks.map((issue, idx) => ({
-          name: issue.type || 'Potential bottleneck',
-          severity: issue.severity || 'medium',
-          description: issue.message || 'Potential performance issue detected',
-          line: issue.line || idx + 1,
-          suggestion: issue.suggestion || 'Consider optimizing this area',
-        }))
-
-        const aiSuggestions = (match.ai_suggestions || []).map((item) => ({
-          title: item.category || 'Optimization',
-          description: item.suggestion || item.text || item.message || 'Consider optimizing this area',
-          example: item.example || '',
-          impact: item.impact || '',
-        }))
-
-        const dynamic = match.dynamic_analysis || {}
-        const testResults = dynamic.test_results || []
-        const performanceData = testResults.map((result) => ({
-          inputSize: result.input_size ?? result.inputSize,
-          executionTime: result.execution_time ?? result.executionTime,
-        }))
-
-        setAnalysisData({
-          id: match.id,
-          name: match.name || 'Untitled Analysis',
-          language: match.language || 'unknown',
-          code: match.code || '',
-          timestamp: match.timestamp || new Date().toISOString(),
-          staticAnalysis: {
-            timeComplexity: match.timeComplexity || staticAnalysis.time_complexity?.estimated_complexity || 'Unknown',
-            spaceComplexity: match.spaceComplexity || staticAnalysis.space_complexity?.estimated_complexity || 'Unknown',
-            patterns: patterns,
-            loops: staticAnalysis.loops ?? 0,
-            recursionDepth: staticAnalysis.recursion_depth || 'Unknown',
-          },
-          dynamicAnalysis: {
-            timeComplexity: dynamic.empirical_complexity || 'Unavailable',
-            spaceComplexity: staticAnalysis.space_complexity?.estimated_complexity || 'Unknown',
-            performanceData: performanceData,
-          },
-          issues: issues,
-          aiSuggestions: aiSuggestions,
-        })
-        setLoading(false)
-      } catch (error) {
-        console.error('Error fetching analysis:', error)
-        setLoading(false)
-      }
-    }
-
-    if (analysisId) {
-      fetchAnalysis()
+    if (!analysisId) return
+    let cancelled = false
+    getAnalysis(analysisId)
+      .then((record) => !cancelled && setAnalysis(record))
+      .catch((err) => !cancelled && setError(err.message))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
     }
   }, [analysisId])
 
   if (loading) {
     return (
       <div className="page-container">
-        <div className="loading">Loading analysis details...</div>
+        <div className="loading">Loading analysis...</div>
       </div>
     )
   }
 
-  if (!analysisData) {
+  if (!analysis) {
     return (
       <div className="page-container">
-        <div className="error-message">Analysis not found</div>
+        <div className="error-message">{error || 'This analysis was not found.'}</div>
+        <button className="btn btn-secondary" onClick={() => navigateTo('history')}>Back to History</button>
       </div>
     )
   }
+
+  const staticAnalysis = analysis.static_analysis || {}
+  const time = staticAnalysis.time_complexity || {}
+  const space = staticAnalysis.space_complexity || {}
+  const bottlenecks = staticAnalysis.bottlenecks || []
+  const dynamic = analysis.dynamic_analysis
+  const aiSuggestions = analysis.ai?.suggestions || []
+
+  const tabs = [
+    ['overview', 'Overview'],
+    ['static', 'Static Analysis'],
+    ['dynamic', 'Runtime Measurement'],
+    ['code', 'Source Code'],
+  ]
 
   return (
     <div className="page-container">
@@ -106,117 +67,74 @@ const AnalysisDetail = ({ analysisId, navigateTo }) => {
           Back
         </button>
         <div>
-          <h1>{analysisData.name}</h1>
+          <h1>{analysis.name}</h1>
           <div className="detail-meta">
-            <span className="language-badge">{analysisData.language}</span>
-            <span className="timestamp">{new Date(analysisData.timestamp).toLocaleString()}</span>
+            <span className="language-badge">{languageLabel(analysis.language)}</span>
+            <span className="timestamp">{new Date(analysis.created_at).toLocaleString()}</span>
           </div>
         </div>
-        <button
-          className="btn btn-primary"
-          onClick={() => navigateTo('analyzer', analysisData.id)}
-        >
-          Open In Analyzer
+        <button className="btn btn-primary" onClick={() => navigateTo('analyzer', analysis.id)}>
+          Open in Analyzer
         </button>
       </div>
 
-      {/* Tabs */}
       <div className="tabs">
-        <button
-          className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
-          onClick={() => setActiveTab('overview')}
-        >
-          Overview
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'static' ? 'active' : ''}`}
-          onClick={() => setActiveTab('static')}
-        >
-          Static Analysis
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'dynamic' ? 'active' : ''}`}
-          onClick={() => setActiveTab('dynamic')}
-        >
-          Dynamic Analysis
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'code' ? 'active' : ''}`}
-          onClick={() => setActiveTab('code')}
-        >
-          Source Code
-        </button>
+        {tabs.map(([id, label]) => (
+          <button key={id} className={`tab-btn ${activeTab === id ? 'active' : ''}`} onClick={() => setActiveTab(id)}>
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* Tab Content */}
       <div className="tab-content">
-        {/* Overview Tab */}
         {activeTab === 'overview' && (
           <div className="tab-panel">
-            <div className="detail-grid">
-              {/* Quick Stats */}
-              <div className="section-card">
-                <h2>Quick Stats</h2>
-                <div className="stats-grid">
-                  <div className="stat-item">
-                    <label>Time Complexity</label>
-                    <div className="stat-value large">{analysisData.staticAnalysis.timeComplexity}</div>
-                  </div>
-                  <div className="stat-item">
-                    <label>Space Complexity</label>
-                    <div className="stat-value large">{analysisData.staticAnalysis.spaceComplexity}</div>
-                  </div>
+            <div className="section-card">
+              <h2>Summary</h2>
+              <div className="stats-grid">
+                <div className="stat-item">
+                  <label>Time Complexity (estimated)</label>
+                  <div className="stat-value large">{time.estimated_complexity || 'Unknown'}</div>
+                </div>
+                <div className="stat-item">
+                  <label>Space Complexity (estimated)</label>
+                  <div className="stat-value large">{space.estimated_complexity || 'Unknown'}</div>
+                </div>
+                <div className="stat-item">
+                  <label>Time Complexity (measured)</label>
+                  <div className="stat-value large">{dynamic?.empirical_complexity || 'Not measured'}</div>
                 </div>
               </div>
+            </div>
 
-              {/* Detected Patterns */}
-              {analysisData.staticAnalysis.patterns && (
-                <div className="section-card">
-                  <h2>Algorithm Patterns</h2>
-                  <div className="patterns-list">
-                    {analysisData.staticAnalysis.patterns.map((pattern, idx) => (
-                      <span key={idx} className="pattern-badge">{pattern}</span>
-                    ))}
-                  </div>
+            <div className="section-card">
+              <h2>Performance Issues</h2>
+              {bottlenecks.length === 0 ? (
+                <p className="empty-note">No performance issues detected.</p>
+              ) : (
+                <div className="issues-list">
+                  {bottlenecks.map((issue) => (
+                    <div key={`${issue.type}-${issue.line}`} className={`issue-item issue-${issue.severity}`}>
+                      <div className="issue-header">
+                        <span className="issue-severity">{String(issue.severity).toUpperCase()}</span>
+                        <span className="issue-line">Line {issue.line}</span>
+                      </div>
+                      <p>{issue.message}</p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* Issues */}
-            {analysisData.issues.length > 0 && (
+            {aiSuggestions.length > 0 && (
               <div className="section-card">
-                <h2>Issues Found</h2>
-                <div className="issues-list">
-                  {analysisData.issues.map((issue, idx) => (
-                    <div key={idx} className={`issue-item issue-${issue.severity}`}>
-                      <div className="issue-header">
-                        <span className="issue-severity">{issue.severity.toUpperCase()}</span>
-                        <span className="issue-line">Line {issue.line}</span>
-                      </div>
-                      <h4>{issue.name}</h4>
-                      <p>{issue.description}</p>
-                      <div className="issue-suggestion">
-                        <strong>💡 Suggestion:</strong> {issue.suggestion}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* AI Suggestions */}
-            {analysisData.aiSuggestions.length > 0 && (
-              <div className="section-card">
-                <h2>AI Optimization Suggestions</h2>
+                <h2>Optimization Suggestions</h2>
                 <div className="suggestions-list">
-                  {analysisData.aiSuggestions.map((suggestion, idx) => (
-                    <div key={idx} className="suggestion-item">
-                      <h4>{suggestion.title}</h4>
-                      <p>{suggestion.description}</p>
-                      {suggestion.example && (
-                        <pre className="code-block"><code>{suggestion.example}</code></pre>
-                      )}
-                      <div className="impact-badge">✨ {suggestion.impact}</div>
+                  {aiSuggestions.map((item, index) => (
+                    <div key={index} className="suggestion-item">
+                      <span className={`badge priority-badge priority-${item.priority}`}>{item.priority}</span>
+                      <h4>{item.category}</h4>
+                      <p>{item.suggestion}</p>
                     </div>
                   ))}
                 </div>
@@ -225,7 +143,6 @@ const AnalysisDetail = ({ analysisId, navigateTo }) => {
           </div>
         )}
 
-        {/* Static Analysis Tab */}
         {activeTab === 'static' && (
           <div className="tab-panel">
             <div className="section-card">
@@ -233,79 +150,58 @@ const AnalysisDetail = ({ analysisId, navigateTo }) => {
               <div className="analysis-details">
                 <div className="detail-row">
                   <span className="detail-label">Time Complexity:</span>
-                  <span className="detail-value">{analysisData.staticAnalysis.timeComplexity}</span>
+                  <span className="detail-value">{time.estimated_complexity || 'Unknown'}</span>
                 </div>
                 <div className="detail-row">
                   <span className="detail-label">Space Complexity:</span>
-                  <span className="detail-value">{analysisData.staticAnalysis.spaceComplexity}</span>
+                  <span className="detail-value">{space.estimated_complexity || 'Unknown'}</span>
                 </div>
                 <div className="detail-row">
-                  <span className="detail-label">Loops Detected:</span>
-                  <span className="detail-value">{analysisData.staticAnalysis.loops}</span>
+                  <span className="detail-label">Max Loop Nesting:</span>
+                  <span className="detail-value">{time.nested_loops ?? 'N/A'}</span>
                 </div>
                 <div className="detail-row">
-                  <span className="detail-label">Recursion Depth:</span>
-                  <span className="detail-value">{analysisData.staticAnalysis.recursionDepth}</span>
+                  <span className="detail-label">Recursive Calls:</span>
+                  <span className="detail-value">{time.recursive_call_sites ?? 'N/A'}</span>
                 </div>
               </div>
-
-              <h3 style={{ marginTop: '2rem' }}>Patterns Detected</h3>
-              <div className="patterns-list">
-                {analysisData.staticAnalysis.patterns.map((pattern, idx) => (
-                  <span key={idx} className="pattern-badge">{pattern}</span>
-                ))}
-              </div>
+              <ReasonList title="Why this time complexity?" reasons={time.reasons} />
+              <ReasonList title="Why this space complexity?" reasons={space.reasons} />
             </div>
           </div>
         )}
 
-        {/* Dynamic Analysis Tab */}
         {activeTab === 'dynamic' && (
           <div className="tab-panel">
             <div className="section-card">
-              <h2>Dynamic Code Analysis</h2>
-              <p className="tab-description">
-                Actual runtime measurements with different input sizes
-              </p>
-
-              <div className="performance-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Input Size</th>
-                      <th>Execution Time (ms)</th>
-                      <th>Complexity</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analysisData.dynamicAnalysis.performanceData.map((data, idx) => (
-                      <tr key={idx}>
-                        <td>{data.inputSize}</td>
-                        <td>{data.executionTime.toFixed(2)} ms</td>
-                        <td>{analysisData.dynamicAnalysis.timeComplexity}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="chart-placeholder">
-                <svg width="100%" height="300" viewBox="0 0 400 300">
-                  <text x="200" y="150" textAnchor="middle" fill="#94a3b8">
-                    Performance Graph - Implementation coming soon
-                  </text>
-                </svg>
-              </div>
+              <h2>Runtime Measurement</h2>
+              {dynamic ? (
+                <>
+                  {dynamic.error && <div className="dynamic-warning">{dynamic.error}</div>}
+                  <p className="tab-description">
+                    Measured complexity: <strong>{dynamic.empirical_complexity}</strong>
+                    {dynamic.growth_exponent !== null && dynamic.growth_exponent !== undefined && (
+                      <> · running time grows like n<sup>{dynamic.growth_exponent}</sup></>
+                    )}
+                  </p>
+                  <PerformanceChart results={dynamic.test_results} />
+                </>
+              ) : (
+                <p className="empty-note">
+                  {analysis.language === 'python'
+                    ? 'Not measured yet. Click "Open in Analyzer" and select the Runtime Measurement tab.'
+                    : 'Runtime measurement is available for Python code only.'}
+                </p>
+              )}
             </div>
           </div>
         )}
 
-        {/* Source Code Tab */}
         {activeTab === 'code' && (
           <div className="tab-panel">
             <div className="section-card">
               <h2>Source Code</h2>
-              <pre className="code-block"><code>{analysisData.code}</code></pre>
+              <pre className="code-block"><code>{analysis.code}</code></pre>
             </div>
           </div>
         )}

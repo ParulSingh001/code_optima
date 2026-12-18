@@ -1,4 +1,6 @@
 Flask==2.3.2
+# Flask 2.3 is not compatible with Werkzeug 3.x (its test client breaks), so pin it
+Werkzeug==2.3.8
 Flask-CORS==4.0.0
 python-dotenv==1.0.0
 requests==2.31.0

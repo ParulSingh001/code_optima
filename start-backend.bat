@@ -1,25 +1,6 @@
 @echo off
-title CodeOptima - Backend Server
-color 0A
-cls
-echo.
-echo ╔════════════════════════════════════════════╗
-echo ║  CodeOptima Backend Server                 ║
-echo ║  Starting...                               ║
-echo ╚════════════════════════════════════════════╝
-echo.
-
+title CodeOptima - Backend (http://127.0.0.1:5000)
 cd backend
-call venv\Scripts\activate.bat
-
-echo Starting Flask server...
-echo.
-echo The server will be available at:
-echo http://localhost:5000
-echo http://localhost:5000/api/health
-echo.
-echo Press Ctrl+C to stop the server
-echo.
-
+call .venv\Scripts\activate.bat
 python app.py
 pause
